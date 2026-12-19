@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>UNO R4 Tetris Controller</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #101827;
+  color: white;
+  font-family: Arial, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+
+.app {
+  width: 100%;
+  max-width: 390px;
+  text-align: center;
+}
+
+h1 {
+  font-size: 27px;
+  margin-bottom: 5px;
+}
+
+.subtitle {
+  color: #9ca3af;
+  margin-bottom: 25px;
+}
+
+.status {
+  padding: 14px;
+  border-radius: 12px;
+  background: #263449;
+  margin-bottom: 18px;
+}
+
+#status {
+  color: #fbbf24;
+  font-weight: bold;
+}
+
+button {
+  border: none;
+  border-radius: 15px;
+  color: white;
+  font-size: 18px;
+  font-weight: bold;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.connect {
+  width: 100%;
+  padding: 17px;
+  background: #2563eb;
+  margin-bottom: 22px;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.control {
+  min-height: 85px;
+  background: #263449;
+  font-size: 16px;
+}
+
+.control:active {
+  background: #2563eb;
+  transform: scale(0.96);
+}
+
+.control span {
+  display: block;
+  font-size: 30px;
+  margin-bottom: 5px;
+}
+
+.rotate {
+  background: #7c3aed;
+}
+
+.drop {
+  width: 100%;
+  margin-top: 15px;
+  padding: 20px;
+  background: #dc2626;
+}
+
+.footer {
+  color: #9ca3af;
+  font-size: 12px;
+  margin-top: 25px;
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+  <h1>UNO R4 TETRIS</h1>
+  <div class="subtitle">Bluetooth Controller</div>
+
+  <div class="status">
+    Bluetooth:
+    <span id="status">Disconnected</span>
+  </div>
+
+  <button class="connect" id="connect">
+    CONNECT TO ARDUINO
+  </button>
+
+  <div class="controls">
+
+    <div></div>
+
+    <button class="control rotate" id="rotate">
+      <span>↻</span>
+      ROTATE
+    </button>
+
+    <div></div>
+
+    <button class="control" id="left">
+      <span>←</span>
+      LEFT
+    </button>
+
+    <button class="control" id="down">
+      <span>↓</span>
+      DOWN
+    </button>
+
+    <button class="control" id="right">
+      <span>→</span>
+      RIGHT
+    </button>
+
+  </div>
+
+  <button class="drop" id="drop">
+    <span>⇊</span> DROP
+  </button>
+
+  <div class="footer">
+    Arduino UNO R4 WiFi · Bluetooth LE
+  </div>
+
+</div>
+
+<script>
+const SERVICE_UUID =
+  "19b10000-e8f2-537e-4f6c-d104768a1214";
+
+const CHARACTERISTIC_UUID =
+  "19b10001-e8f2-537e-4f6c-d104768a1214";
+
+let device = null;
+let characteristic = null;
+
+const statusText = document.getElementById("status");
+
+function setStatus(text, color) {
+  statusText.textContent = text;
+  statusText.style.color = color;
+}
+
+document.getElementById("connect").addEventListener(
+  "click",
+  async () => {
+    try {
+      if (!navigator.bluetooth) {
+        setStatus("BLE not supported", "#ef4444");
+        return;
+      }
+
+      setStatus("Searching...", "#fbbf24");
+
+      device = await navigator.bluetooth.requestDevice({
+        filters: [
+          { services: [SERVICE_UUID] }
+        ]
+      });
+
+      device.addEventListener(
+        "gattserverdisconnected",
+        () => {
+          characteristic = null;
+          setStatus("Disconnected", "#ef4444");
+        }
+      );
+
+      const server = await device.gatt.connect();
+
+      const service =
+        await server.getPrimaryService(SERVICE_UUID);
+
+      characteristic =
+        await service.getCharacteristic(CHARACTERISTIC_UUID);
+
+      setStatus("Connected!", "#22c55e");
+
+    } catch (error) {
+      console.error(error);
+      setStatus("Connection failed", "#ef4444");
+    }
+  }
+);
+
+async function sendCommand(command) {
+  if (!characteristic) {
+    setStatus("Connect Arduino first", "#ef4444");
+    return;
+  }
+
+  try {
+    const data = new TextEncoder().encode(command);
+
+    if (characteristic.properties.write) {
+      await characteristic.writeValueWithResponse(data);
+    } else if (characteristic.properties.writeWithoutResponse) {
+      await characteristic.writeValueWithoutResponse(data);
+    } else {
+      throw new Error("Characteristic is not writable");
+    }
+
+    setStatus("Sent: " + command, "#22c55e");
+
+  } catch (error) {
+    console.error(error);
+    setStatus("Command failed", "#ef4444");
+  }
+}
+
+// Single press
+document.getElementById("rotate").addEventListener(
+  "click",
+  () => sendCommand("ROTATE")
+);
+
+document.getElementById("drop").addEventListener(
+  "click",
+  () => sendCommand("DROP")
+);
+
+// Hold buttons for repeated movement
+function setupHoldButton(id, command, interval) {
+  const button = document.getElementById(id);
+  let timer = null;
+
+  function stop() {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+
+    stop();
+    sendCommand(command);
+
+    timer = setInterval(() => {
+      sendCommand(command);
+    }, interval);
+  });
+
+  button.addEventListener("pointerup", stop);
+  button.addEventListener("pointerleave", stop);
+  button.addEventListener("pointercancel", stop);
+  button.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+  });
+}
+
+setupHoldButton("left", "LEFT", 180);
+setupHoldButton("right", "RIGHT", 180);
+setupHoldButton("down", "DOWN", 140);
+
+</script>
+</body>
+</html>
